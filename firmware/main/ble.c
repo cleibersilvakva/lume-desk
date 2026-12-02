@@ -1,3 +1,4 @@
+#include "esp_heap_caps.h"
 #include "ble.h"
 
 #include <string.h>
@@ -137,6 +138,12 @@ static void advertise(void) {
     struct ble_gap_adv_params p = {.conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN};
     rc = ble_gap_adv_start(own_addr_type, NULL, BLE_HS_FOREVER, &p, gap_event, NULL);
     if (rc && rc != BLE_HS_EALREADY) ESP_LOGE(TAG, "adv start %d", rc);
+    else {
+        uint8_t a[6] = {0};
+        ble_hs_id_copy_addr(own_addr_type, a, NULL);
+        ESP_LOGW(TAG, "advertising as %02X:%02X:%02X:%02X:%02X:%02X (type %d), internal RAM free %u", a[5], a[4], a[3],
+                 a[2], a[1], a[0], own_addr_type, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    }
 }
 
 static void on_sync(void) {
