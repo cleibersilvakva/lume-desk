@@ -10,3 +10,5 @@ void link_rx_ble(const uint8_t *data, size_t len);
 void link_ble_state(bool up);
 /* Media button: sends "C<TAB>cmd" to the notebook over UART and BLE. */
 void link_send(const char *cmd);
+/* Asks the notebook for the album cover with this id, from byte offset ("R<TAB>id<TAB>offset"). */
+void link_request_art(const char *id, size_t offset);

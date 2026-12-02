@@ -138,7 +138,7 @@ class Link:
         step = max(20, self.mtu - 3)
         for i in range(0, len(data), step):
             self.queue.append(data[i:i + step])
-        while len(self.queue) > 200:  # out of range for a while: keep only the newest
+        while len(self.queue) > 1500:  # a cover is ~400 pieces;  # out of range for a while: keep only the newest
             self.queue.popleft()
         self._pump()
 
