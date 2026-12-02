@@ -60,6 +60,7 @@ class Link:
         self.sub = 0
         self.rxbuf = b""
         self.warned = False
+        self.adapter_off = False
         self.queue = deque()
         self.writing = False
 
@@ -81,6 +82,16 @@ class Link:
         except GLib.Error as e:
             self._drop(e.message)
             return
+        powered = any(i.get("org.bluez.Adapter1", {}).get("Powered") for i in objs.values())
+        if not powered:
+            if not self.adapter_off:
+                self.log("bluetooth do notebook desligado ou bloqueado (rfkill / applet / modo avião): sem link sem fio")
+                self.adapter_off = True
+            self._drop("adaptador desligado")
+            return
+        if self.adapter_off:
+            self.log("bluetooth do notebook ligado de novo")
+            self.adapter_off = False
         dev, props = find_device(objs, paired_only=True)
         if not dev:
             if not self.warned:
