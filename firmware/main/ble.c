@@ -17,7 +17,7 @@
 
 static const char *TAG = "ble";
 
-#define DEVICE_NAME "notif-gadget"
+#define DEVICE_NAME "Lume Desk"
 
 void ble_store_config_init(void);
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=Lume Desk: notificações, música, tempo e CPU/RAM/disco do notebook no ESP32-4848S040 (USB ou Bluetooth)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 -u %h/Dev/lume-desk/host/lume_desk.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

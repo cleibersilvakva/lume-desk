@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 /*
- * BLE peripheral "notif-gadget" with a Nordic-UART-style service: the notebook writes protocol lines to RX
+ * BLE peripheral "Lume Desk" with a Nordic-UART-style service: the notebook writes protocol lines to RX
  * and gets the media-button lines as TX notifications. RX needs an encrypted, authenticated link: the first
  * time, the gadget shows a 6-digit PIN that is typed on the notebook (passkey entry, bonded in NVS).
  */

@@ -30,7 +30,7 @@ from gi.repository import Gio, GLib  # noqa: E402
 import ble_link  # noqa: E402
 import weather  # noqa: E402
 
-PORT = os.environ.get("NOTIF_GADGET_PORT", "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0")
+PORT = os.environ.get("LUME_DESK_PORT", "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0")
 STATS_EVERY_S = 2
 DISK_PATH = "/"
 
@@ -48,8 +48,8 @@ _art_px = {}  # cover id -> RGB565 bytes (current track only)
 _art_gen = {}  # cover id -> number of the latest send; an older sender stops when it changes
 _snap = None  # screenshot being received (after its header): bytearray, or None
 _snap_wait = 0.0  # time.time() limit for the header after an X
-SNAP_FILE = os.path.expanduser("~/.cache/notif-gadget-snap.raw")
-ART_PX = 168  # firmware/main/ui.h UI_ART
+SNAP_FILE = os.path.expanduser("~/.cache/lume-desk-snap.raw")
+ART_PX = 240  # firmware/main/ui.h UI_ART
 ART_CHUNK = 600  # raw bytes per A line (800 base64 characters)
 _ble = None
 _weather = []
@@ -225,6 +225,18 @@ def take_snapshot():
     return True
 
 
+_page = 0
+
+
+def next_page():
+    """SIGUSR2: shows the gadget's next page (for screenshots of each layout without touching the screen)."""
+    global _page
+    _page = (_page + 1) % 3
+    send(f"P\t{_page}")
+    log("página", _page)
+    return True
+
+
 def clean(s: str, limit: int) -> str:
     s = html.unescape(re.sub(r"<[^>]+>", "", s or ""))
     s = re.sub(r"[\t\r\n]+", " ", s).strip()
@@ -264,8 +276,13 @@ def disk_pct():
 
 
 def clock_line():
-    t = time.localtime()
-    return "T\t{:02d}:{:02d}\t{}, {} {}".format(t.tm_hour, t.tm_min, DIAS[t.tm_wday], t.tm_mday, MESES[t.tm_mon - 1])
+    """T hh:mm, "qua, 2 dez", and yesterday/today/tomorrow for the day tiles: "Ter 1|Qua 2|Qui 3"."""
+    now = time.time()
+    t = time.localtime(now)
+    days = "|".join("{} {}".format(DIAS[d.tm_wday].capitalize(), d.tm_mday)
+                    for d in (time.localtime(now + k * 86400) for k in (-1, 0, 1)))
+    return "T\t{:02d}:{:02d}\t{}, {} {}\t{}".format(t.tm_hour, t.tm_min, DIAS[t.tm_wday], t.tm_mday,
+                                                   MESES[t.tm_mon - 1], days)
 
 
 def weather_loop():
@@ -353,13 +370,19 @@ def request_art(art, offset=0):
                 _art_px.clear()
                 _art_px[art] = px
                 log("capa:", art, f"{len(px)} bytes")
-            start = offset - offset % ART_CHUNK
+            start, t0 = offset - offset % ART_CHUNK, time.time()
             for off in range(start, len(px), ART_CHUNK):
                 if art not in _art_urls or _art_gen.get(art) != gen:
                     return  # the track changed, or a newer request took over
                 send("A\t{}\t{}\t{}".format(art, off, base64.b64encode(px[off:off + ART_CHUNK]).decode()))
                 if usb_connected():
                     time.sleep(0.1)  # ~8 KB/s, below the 11.5 KB/s of 115200 baud: room for the other lines
+                else:  # BLE: a few lines queued at a time, so a track change stops this cover right away
+                    time.sleep(0.02)  # the line reaches the queue from the main loop (idle_add)
+                    while (_ble is not None and _ble.bulk_len() >= 4 and art in _art_urls
+                           and _art_gen.get(art) == gen and not usb_connected()):
+                        time.sleep(0.05)
+            log("capa enviada:", art, "por", "USB" if usb_connected() else "Bluetooth", f"em {time.time() - t0:.0f} s")
         except Exception as e:
             log("capa: falhou:", e)
 
@@ -444,9 +467,9 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--pair":
         sys.exit(0 if ble_link.pair() else 1)
     if len(sys.argv) > 1 and sys.argv[1] == "--test":
-        send("N\t{}\tnotif-gadget\tTeste\tSe você está lendo isto, a ligação funciona. Acentuação: ção, é, ü."
+        send("N\t{}\tLume Desk\tTeste\tSe você está lendo isto, a ligação funciona. Acentuação: ção, é, ü."
              .format(time.strftime("%H:%M")))
-        send("M\tplaying\tMúsica de teste\tnotif-gadget")
+        send("M\tplaying\tMúsica de teste\tLume Desk")
         send(f"S\t{cpu_pct()}\t{ram_pct()}\t{disk_pct()}")
         return
     conn = start_monitor()  # noqa: F841 (kept alive by the main loop)
@@ -455,6 +478,7 @@ def main():
     _ble = ble_link.Link(log, on_link_line)
     threading.Thread(target=weather_loop, daemon=True).start()
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 10, take_snapshot)  # SIGUSR1: screenshot to SNAP_FILE
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 12, next_page)  # SIGUSR2: next page
     log("monitorando notificações; USB", PORT, "ou Bluetooth")
     send_stats()
     GLib.timeout_add_seconds(STATS_EVERY_S, send_stats)

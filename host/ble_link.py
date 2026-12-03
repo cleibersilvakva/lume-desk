@@ -1,4 +1,4 @@
-"""BLE link to the gadget through BlueZ (system D-Bus): connects to the bonded "notif-gadget", writes protocol
+"""BLE link to the gadget through BlueZ (system D-Bus): connects to the bonded "Lume Desk", writes protocol
 lines to its RX characteristic and turns TX notifications into media commands.
 
 All calls run on the GLib main loop. Pairing is a separate, interactive step (pair()).
@@ -8,12 +8,12 @@ from collections import deque
 
 from gi.repository import Gio, GLib
 
-NAME = "notif-gadget"
+NAME = "Lume Desk"
 SVC = "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
 RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
 BLUEZ = "org.bluez"
-AGENT_PATH = "/notifgadget/agent"
+AGENT_PATH = "/lumedesk/agent"
 
 _bus = None
 
@@ -61,7 +61,9 @@ class Link:
         self.rxbuf = b""
         self.warned = False
         self.adapter_off = False
-        self.queue = deque()
+        self.queue = deque()  # lines that change the screen: always first
+        self.bulk = deque()  # cover pieces (A lines): only when the queue is empty, current cover only
+        self.cur = deque()  # the pieces of the line being written (a line is never interleaved with another)
         self.writing = False
 
     def _drop(self, why):
@@ -73,6 +75,8 @@ class Link:
             self.sub = 0
         self.rxbuf = b""
         self.queue.clear()
+        self.bulk.clear()
+        self.cur.clear()
 
     def tick(self):
         if self.busy:
@@ -95,7 +99,7 @@ class Link:
         dev, props = find_device(objs, paired_only=True)
         if not dev:
             if not self.warned:
-                self.log("bluetooth: gadget não pareado (rode notif_gadget.py --pair)")
+                self.log("bluetooth: gadget não pareado (rode lume_desk.py --pair)")
                 self.warned = True
             self._drop("sem pareamento")
             return
@@ -143,22 +147,38 @@ class Link:
                 self.on_line(line)
 
     def write(self, data: bytes):
-        """Queues the line; BlueZ takes one write-with-response at a time per characteristic (InProgress)."""
+        """Queues the line; BlueZ takes one write-with-response at a time per characteristic (InProgress).
+        A cover (~40 s over BLE) used to sit in front of the stats, music and clock lines, and the pieces of a
+        skipped track's cover stayed queued: now the other lines go first and a new cover drops the old one."""
         if not self.ready:
             return
-        step = max(20, self.mtu - 3)
-        for i in range(0, len(data), step):
-            self.queue.append(data[i:i + step])
-        while len(self.queue) > 1500:  # a cover is ~400 pieces;  # out of range for a while: keep only the newest
-            self.queue.popleft()
+        if data.startswith(b"A\t"):
+            art = data.split(b"\t", 2)[1]
+            if self.bulk and self.bulk[0].split(b"\t", 2)[1] != art:
+                self.bulk.clear()
+            self.bulk.append(data)
+        else:
+            self.queue.append(data)
+            while len(self.queue) > 200:  # out of range for a while: keep only the newest
+                self.queue.popleft()
         self._pump()
+
+    def bulk_len(self):
+        """Cover lines still waiting (the sender keeps this small, so a track change stops it quickly)."""
+        return len(self.bulk)
 
     def _pump(self):
         """With response: an unencrypted write fails loudly and BlueZ re-encrypts with the bond."""
-        if self.writing or not self.queue or not self.ready:
+        if self.writing or not self.ready:
             return
+        if not self.cur:
+            line = self.queue.popleft() if self.queue else self.bulk.popleft() if self.bulk else None
+            if line is None:
+                return
+            step = max(20, self.mtu - 3)
+            self.cur.extend(line[i:i + step] for i in range(0, len(line), step))
         self.writing = True
-        args = GLib.Variant("(aya{sv})", (self.queue[0], {"type": GLib.Variant("s", "request")}))
+        args = GLib.Variant("(aya{sv})", (self.cur[0], {"type": GLib.Variant("s", "request")}))
         bus().call(BLUEZ, self.rx, "org.bluez.GattCharacteristic1", "WriteValue", args, None,
                    Gio.DBusCallFlags.NONE, 5000, None, self._written)
 
@@ -172,8 +192,8 @@ class Link:
                 return
             self._drop(e.message)
             return
-        if self.queue:
-            self.queue.popleft()
+        if self.cur:
+            self.cur.popleft()
         self._pump()
 
 

@@ -142,12 +142,19 @@ static esp_lcd_touch_handle_t touch_init(void) {
     return tp;
 }
 
+static esp_lcd_panel_handle_t s_panel;
+
+uint16_t *board_frame_buffer(void) {
+    void *fb = NULL;
+    return s_panel && esp_lcd_rgb_panel_get_frame_buffer(s_panel, 1, &fb) == ESP_OK ? fb : NULL;
+}
+
 lv_display_t *board_init(void) {
     gpio_config_t bl = {.pin_bit_mask = 1ULL << PIN_LCD_BL, .mode = GPIO_MODE_OUTPUT};
     gpio_config(&bl);
     gpio_set_level(PIN_LCD_BL, 0);
 
-    esp_lcd_panel_handle_t panel = lcd_init();
+    esp_lcd_panel_handle_t panel = s_panel = lcd_init();
 
     lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
     port_cfg.task_affinity = 1;
@@ -163,10 +170,13 @@ lv_display_t *board_init(void) {
         .hres = BOARD_LCD_W,
         .vres = BOARD_LCD_H,
         .color_format = LV_COLOR_FORMAT_RGB565,
-        .flags = {.buff_dma = 1},
+        .flags = {.buff_dma = 1, .sw_rotate = 1},
     };
     lvgl_port_display_rgb_cfg_t rgb_cfg = {.flags = {.bb_mode = 1, .avoid_tearing = 0}};
     lv_display_t *disp = lvgl_port_add_disp_rgb(&disp_cfg, &rgb_cfg);
+    /* the board stands with its USB cable underneath: the picture turns 90 degrees counter-clockwise on the
+     * panel (each strip is rotated in internal RAM before the copy; touch follows the display rotation) */
+    lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_90);
 
     esp_lcd_touch_handle_t tp = touch_init();
     if (tp) {
