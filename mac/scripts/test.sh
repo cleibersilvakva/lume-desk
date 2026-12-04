@@ -3,8 +3,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+DEV_DIR="$(xcode-select -p 2>/dev/null || true)"
 CLT_FRAMEWORKS="/Library/Developer/CommandLineTools/Library/Developer/Frameworks"
-if [[ -d "$CLT_FRAMEWORKS/Testing.framework" ]]; then
+
+if [[ "$DEV_DIR" == "/Library/Developer/CommandLineTools"* && -d "$CLT_FRAMEWORKS/Testing.framework" ]]; then
     exec swift test \
         --enable-swift-testing \
         --disable-xctest \
