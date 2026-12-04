@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>pt_BR</string>
+    <key>CFBundleDisplayName</key>
+    <string>Lume Desk</string>
+    <key>CFBundleExecutable</key>
+    <string>LumeDesk</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.lumedesk.mac</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Lume Desk</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>O Lume Desk lê a música do Spotify e usa os botões do gadget para controlá-lo.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>O Lume Desk usa Bluetooth para enviar dados ao gadget quando ele não está no cabo.</string>
+</dict>
+</plist>
