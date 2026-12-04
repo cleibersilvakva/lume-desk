@@ -16,6 +16,7 @@ let package = Package(
             linkerSettings: [
                 .linkedLibrary("sqlite3"),
                 .linkedFramework("AppKit"),
+                .linkedFramework("CoreAudio"),
                 .linkedFramework("CoreBluetooth"),
                 .linkedFramework("IOKit"),
                 .linkedFramework("ServiceManagement")

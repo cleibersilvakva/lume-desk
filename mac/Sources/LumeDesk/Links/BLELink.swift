@@ -26,6 +26,12 @@ public struct BLEWriteQueue {
         currentChunks.removeAll(keepingCapacity: false)
     }
 
+    /// Drops queued bulk cover chunks (used when the gadget asks to resume from an earlier offset).
+    public mutating func clearBulk() {
+        bulk.removeAll(keepingCapacity: true)
+        currentBulkArtID = nil
+    }
+
     public mutating func enqueue(_ lineData: Data) {
         if lineData.starts(with: Data("A\t".utf8)) {
             let artID = extractArtID(from: lineData)
@@ -227,6 +233,11 @@ public final class BLELink: NSObject, CBCentralManagerDelegate, CBPeripheralDele
         guard isReady, !isSuspended else { return }
         writeQueue.enqueue(encodedLine)
         pumpWrite()
+    }
+
+    /// Clears stale queued cover chunks when resuming a cover transfer from a new offset.
+    public func clearBulkQueue() {
+        writeQueue.clearBulk()
     }
 
     // MARK: - Connection helpers

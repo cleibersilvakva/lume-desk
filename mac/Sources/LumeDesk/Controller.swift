@@ -36,7 +36,7 @@ public final class Controller {
     private let ble: BLELink
     private let snapshotReceiver = SnapshotReceiver()
     private let stats = SystemStats()
-    private let spotify = SpotifyClient()
+    private let media = MediaCenter()
     private let coverSender: CoverSender
     private let weather = WeatherClient()
     private let notifications: NotificationMonitor
@@ -55,8 +55,8 @@ public final class Controller {
     public private(set) var isCapturingSnapshot: Bool = false
     public private(set) var bleNotice: String?
 
-    public var spotifySummary: String {
-        spotify.currentTrack.menuSummary
+    public var mediaSummary: String {
+        media.currentTrack.menuSummary
     }
 
     public var weatherSummary: String {
@@ -76,7 +76,7 @@ public final class Controller {
         self.coverSender = CoverSender(linkQueue: linkQueue)
         self.notifications = NotificationMonitor(settings: settings)
         setupLinks()
-        setupSpotify()
+        setupMedia()
         setupWeather()
         setupNotifications()
     }
@@ -187,20 +187,23 @@ public final class Controller {
         coverSender.bleBulkCount = { [weak self] in
             self?.ble.bulkCount ?? 0
         }
+        coverSender.clearBLEBulk = { [weak self] in
+            self?.ble.clearBulkQueue()
+        }
     }
 
-    private func setupSpotify() {
-        spotify.onTrackChange = { [weak self] track, line in
+    private func setupMedia() {
+        media.onTrackChange = { [weak self] track, line in
             guard let self else { return }
             self.linkQueue.async {
-                self.coverSender.updateCurrentTrack(artID: track.artID, artURL: track.artURL)
+                self.coverSender.updateCurrentTrack(source: track.cover)
                 if !self.isPaused {
                     self.sendEncodedOnLinkQueue(LineCodec.encode(line))
                 }
             }
             self.onUIUpdate?()
         }
-        spotify.onPermissionStatusChange = { [weak self] status in
+        media.onSpotifyPermissionStatusChange = { [weak self] status in
             guard let self else { return }
             if self.permissions.automationSpotify != status {
                 self.permissions.automationSpotify = status
@@ -269,9 +272,10 @@ public final class Controller {
         if let statsTimer {
             RunLoop.main.add(statsTimer, forMode: .common)
         }
-        spotify.start()
+        media.start()
         weather.start()
         notifications.start()
+        refreshAccessibilityStatus()
         Log.shared.info("Lume Desk iniciado", category: "app")
     }
 
@@ -282,7 +286,7 @@ public final class Controller {
         usr1Source = nil
         usr2Source?.cancel()
         usr2Source = nil
-        spotify.stop()
+        media.stop()
         weather.stop()
         notifications.stop()
         linkQueue.sync {
@@ -294,9 +298,14 @@ public final class Controller {
     }
 
     public func recheckPermissions() {
-        spotify.refresh(forcePermissionRetry: true)
+        media.recheckPermissions()
         notifications.recheckPermission()
+        refreshAccessibilityStatus()
         onUIUpdate?()
+    }
+
+    private func refreshAccessibilityStatus() {
+        permissions.accessibility = MediaKeyPoster.isAccessibilityTrusted ? .ok : .denied
     }
 
     public func startBLEPairing() {
@@ -434,16 +443,17 @@ public final class Controller {
         sendLine(Clock.line())
         if tickCount % 5 == 1 {
             sendCachedWeather()
+            refreshAccessibilityStatus()
         }
-        sendLine(spotify.lastProtocolLine)
-        spotify.refresh(forcePermissionRetry: false)
+        sendLine(media.lastProtocolLine)
+        media.refresh(forcePermissionRetry: false)
     }
 
     private func handleIncomingLine(_ line: String) {
         switch Messages.parseIncoming(line) {
         case .mediaCommand(let cmd):
             DispatchQueue.main.async { [weak self] in
-                self?.spotify.sendCommand(cmd)
+                self?.media.sendCommand(cmd)
             }
         case .artRequest(let id, let offset):
             coverSender.handleRequest(id: id, offset: offset)

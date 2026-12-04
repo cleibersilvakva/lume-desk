@@ -4,11 +4,11 @@ App nativo em Swift para barra de menus do macOS (13+) que alimenta o gadget **G
 
 ## O que o app faz
 
-- Envia a cada 2 s: CPU, RAM ("Memória usada"), disco (`/System/Volumes/Data`), relógio em português e faixa atual do Spotify.
+- Envia a cada 2 s: CPU, RAM ("Memória usada"), disco (`/System/Volumes/Data`), relógio em português e a mídia em reprodução (**Spotify**, **Apple Music**, **YouTube / YouTube Music** no Chrome/Safari/Brave/Edge/Arc, **VLC** e fallback via CoreAudio para outros apps com áudio ativo).
 - Busca a previsão do tempo de Brasília (Open-Meteo) a cada 30 min e reenvia a cada 10 s.
 - Monitora novas notificações do macOS (`usernoted`) sem reenviar antigas ao iniciar.
-- Baixa e envia a capa do álbum em 240×240 RGB565 quando o gadget pede.
-- Controla o Spotify pelos botões ⏮ ⏯ ⏭ do gadget.
+- Baixa/extrai e envia a capa em 240×240 RGB565 (Spotify, capa nativa do Apple Music com fallback iTunes Search, thumbnail do YouTube).
+- Controla a reprodução pelos botões ⏮ ⏯ ⏭ do gadget (AppleScript para Spotify/Apple Music/VLC e teclas de mídia HID do macOS para navegadores e demais apps).
 - Usa cabo USB quando conectado (liberando o slot BLE da placa) e volta automaticamente para Bluetooth LE ao desconectar o cabo.
 - Captura print da tela do gadget (`480×480` PNG em `~/Pictures/Lume Desk/`) e troca de página (menu ou `SIGUSR1`/`SIGUSR2`).
 
@@ -48,8 +48,9 @@ O app deve ficar sempre em `/Applications/Lume Desk.app`.
 Na primeira execução (ou pelo submenu **Permissões** na barra de menus):
 
 1. **Bluetooth:** aceite o diálogo do sistema (ou habilite `Lume Desk` em *Ajustes do Sistema > Privacidade e Segurança > Bluetooth*).
-2. **Automação (Spotify):** aceite o diálogo quando o Spotify estiver aberto (ou habilite em *Privacidade e Segurança > Automação > Lume Desk > Spotify*).
+2. **Automação (Mídia):** aceite os diálogos quando Spotify, Apple Music, VLC ou o navegador (Chrome/Safari/etc.) estiverem tocando (ou habilite em *Privacidade e Segurança > Automação > Lume Desk*).
 3. **Acesso Total ao Disco (Notificações):** adicione `/Applications/Lume Desk.app` em *Ajustes do Sistema > Privacidade e Segurança > Acesso Total ao Disco*. Se as notificações não começarem a aparecer na hora, feche e reabra o app.
+4. **Acessibilidade (opcional — botões no YouTube/navegador):** habilite `/Applications/Lume Desk.app` em *Privacidade e Segurança > Acessibilidade* para permitir que os botões ⏮ ⏯ ⏭ enviem teclas de mídia do macOS ao Chrome/Safari/Podcasts/etc.
 
 ## Bluetooth LE (pareamento e reconexão)
 

@@ -31,13 +31,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menu: NSMenu!
 
     private var connectionItem: NSMenuItem!
-    private var spotifyItem: NSMenuItem!
+    private var mediaItem: NSMenuItem!
     private var weatherItem: NSMenuItem!
 
     private var permissionsMenuItem: NSMenuItem!
     private var permBluetoothItem: NSMenuItem!
     private var permAutomationItem: NSMenuItem!
     private var permFullDiskItem: NSMenuItem!
+    private var permAccessibilityItem: NSMenuItem!
 
     private var pairBLEItem: NSMenuItem!
     private var forgetBLEItem: NSMenuItem!
@@ -86,9 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         connectionItem.isEnabled = false
         menu.addItem(connectionItem)
 
-        spotifyItem = NSMenuItem(title: "Spotify fechado", action: nil, keyEquivalent: "")
-        spotifyItem.isEnabled = false
-        menu.addItem(spotifyItem)
+        mediaItem = NSMenuItem(title: "Nenhuma mídia tocando", action: nil, keyEquivalent: "")
+        mediaItem.isEnabled = false
+        menu.addItem(mediaItem)
 
         weatherItem = NSMenuItem(title: "Tempo: carregando…", action: nil, keyEquivalent: "")
         weatherItem.isEnabled = false
@@ -110,6 +111,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permFullDiskItem = NSMenuItem(title: "Notificações (Acesso Total ao Disco): verificando…", action: #selector(didTapOpenFullDiskSettings), keyEquivalent: "")
         permFullDiskItem.target = self
         permSubmenu.addItem(permFullDiskItem)
+
+        permAccessibilityItem = NSMenuItem(title: "Acessibilidade (botões YouTube/navegador): verificando…", action: #selector(didTapOpenAccessibilitySettings), keyEquivalent: "")
+        permAccessibilityItem.target = self
+        permSubmenu.addItem(permAccessibilityItem)
 
         permSubmenu.addItem(.separator())
 
@@ -169,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateUI() {
         connectionItem.title = controller.connectionState.statusTitle
-        spotifyItem.title = controller.spotifySummary
+        mediaItem.title = controller.mediaSummary
         weatherItem.title = controller.weatherSummary
 
         permissionsMenuItem.title = controller.permissions.hasMissingPermissions ? "Permissões (ação necessária)" : "Permissões"
@@ -183,9 +188,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         switch controller.permissions.automationSpotify {
         case .denied:
-            permAutomationItem.title = "Automação (Spotify): falta (Abrir Ajustes…)"
+            permAutomationItem.title = "Automação (Mídia/Spotify): falta (Abrir Ajustes…)"
         default:
-            permAutomationItem.title = "Automação (Spotify): \(controller.permissions.automationSpotify.label)"
+            permAutomationItem.title = "Automação (Mídia/Spotify): \(controller.permissions.automationSpotify.label)"
         }
 
         switch controller.permissions.fullDiskAccess {
@@ -195,6 +200,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             permFullDiskItem.title = "Notificações: \(msg)"
         default:
             permFullDiskItem.title = "Notificações (Acesso Total ao Disco): \(controller.permissions.fullDiskAccess.label)"
+        }
+
+        switch controller.permissions.accessibility {
+        case .denied:
+            permAccessibilityItem.title = "Acessibilidade (botões YouTube/navegador): opcional — Abrir Ajustes…"
+        default:
+            permAccessibilityItem.title = "Acessibilidade (botões YouTube/navegador): \(controller.permissions.accessibility.label)"
         }
 
         if controller.isBLEScanning {
@@ -272,6 +284,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func didTapOpenFullDiskSettings() {
         Permissions.openFullDiskAccessSettings()
+    }
+
+    @objc private func didTapOpenAccessibilitySettings() {
+        Permissions.openAccessibilitySettings()
     }
 
     @objc private func didTapRecheckPermissions() {

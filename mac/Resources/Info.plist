@@ -25,7 +25,7 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>O Lume Desk lê a música do Spotify e usa os botões do gadget para controlá-lo.</string>
+    <string>O Lume Desk lê a mídia em reprodução (Spotify, Apple Music, navegadores e VLC) e usa os botões do gadget para controlá-la.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>O Lume Desk usa Bluetooth para enviar dados ao gadget quando ele não está no cabo.</string>
 </dict>

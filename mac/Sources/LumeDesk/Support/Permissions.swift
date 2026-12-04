@@ -21,6 +21,7 @@ public final class Permissions {
     public var bluetooth: PermissionStatus = .unknown
     public var automationSpotify: PermissionStatus = .unknown
     public var fullDiskAccess: PermissionStatus = .unknown
+    public var accessibility: PermissionStatus = .unknown
 
     public init() {}
 
@@ -41,6 +42,10 @@ public final class Permissions {
 
     public static func openFullDiskAccessSettings() {
         openPrivacyPane("Privacy_AllFiles")
+    }
+
+    public static func openAccessibilitySettings() {
+        openPrivacyPane("Privacy_Accessibility")
     }
 
     private static func openPrivacyPane(_ anchor: String) {

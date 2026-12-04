@@ -3,6 +3,33 @@ import CryptoKit
 import Foundation
 import ImageIO
 
+public enum CoverSource: Equatable {
+    case none
+    case url(id: String, url: String)
+    case data(id: String, imageData: Data)
+
+    public var id: String {
+        switch self {
+        case .none: return ""
+        case .url(let id, _): return id
+        case .data(let id, _): return id
+        }
+    }
+
+    public static func fromURL(_ rawURL: String) -> CoverSource {
+        let normalized = CoverProcessor.normalizeURL(rawURL)
+        let id = CoverProcessor.coverID(for: normalized)
+        guard !id.isEmpty, !normalized.isEmpty else { return .none }
+        return .url(id: id, url: normalized)
+    }
+
+    public static func fromImageData(_ data: Data) -> CoverSource {
+        guard !data.isEmpty else { return .none }
+        let id = CoverProcessor.coverID(forData: data)
+        return .data(id: id, imageData: data)
+    }
+}
+
 public enum CoverProcessor {
     public static let size = 240
     public static let chunkBytes = 600
@@ -30,7 +57,13 @@ public enum CoverProcessor {
     public static func coverID(for rawURL: String) -> String {
         let url = normalizeURL(rawURL)
         guard !url.isEmpty else { return "" }
-        let digest = Insecure.SHA1.hash(data: Data(url.utf8))
+        return coverID(forData: Data(url.utf8))
+    }
+
+    /// First 10 lowercase hex characters of SHA-1 of arbitrary bytes.
+    public static func coverID(forData data: Data) -> String {
+        guard !data.isEmpty else { return "" }
+        let digest = Insecure.SHA1.hash(data: data)
         var hex = ""
         hex.reserveCapacity(10)
         for byte in digest.prefix(5) {
@@ -47,7 +80,7 @@ public enum CoverProcessor {
         return (UInt8(v & 0xFF), UInt8(v >> 8))
     }
 
-    /// Decodes an encoded image (JPEG/PNG/etc.), center-crops & scales to cover 240×240,
+    /// Decodes an encoded image (JPEG/PNG/TIFF/etc.), center-crops & scales to cover 240×240,
     /// and converts row-by-row (top to bottom) to 115,200 bytes of RGB565 little-endian.
     public static func convertToRGB565(imageData: Data) -> Data? {
         guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
@@ -119,14 +152,14 @@ public enum CoverProcessor {
 }
 
 /// Manages cover caching and chunked transmission in response to `R\tid\toffset`.
+/// Supports both HTTP URLs (Spotify, YouTube, iTunes) and raw image bytes (Apple Music).
 /// State is owned by `linkQueue`; download and pacing loop run on a background utility queue.
 public final class CoverSender {
     private let linkQueue: DispatchQueue
     private let workQueue = DispatchQueue(label: "com.lumedesk.mac.cover", qos: .userInitiated, attributes: .concurrent)
     private let session: URLSession
 
-    private var currentArtID: String = ""
-    private var currentArtURL: String = ""
+    private var currentSource: CoverSource = .none
     private var cachedPixelsID: String = ""
     private var cachedPixels: Data?
     private var generation: UInt64 = 0
@@ -137,6 +170,8 @@ public final class CoverSender {
     public var isUSBConnected: (() -> Bool)?
     /// Must be called on `linkQueue`. Returns current BLE bulk queue length.
     public var bleBulkCount: (() -> Int)?
+    /// Must be called on `linkQueue`. Clears stale BLE bulk chunks before resuming an offset.
+    public var clearBLEBulk: (() -> Void)?
 
     public init(linkQueue: DispatchQueue) {
         self.linkQueue = linkQueue
@@ -147,56 +182,89 @@ public final class CoverSender {
     }
 
     /// Updates the current track's cover metadata. Must be called on `linkQueue`.
-    public func updateCurrentTrack(artID: String, artURL: String) {
-        guard artID != currentArtID || artURL != currentArtURL else { return }
-        currentArtID = artID
-        currentArtURL = artURL
-        if artID != cachedPixelsID {
+    public func updateCurrentTrack(source: CoverSource) {
+        guard source != currentSource else { return }
+        currentSource = source
+        if source.id != cachedPixelsID {
             cachedPixelsID = ""
             cachedPixels = nil
         }
         generation &+= 1
     }
 
+    /// Compatibility helper for URL-only callers. Must be called on `linkQueue`.
+    public func updateCurrentTrack(artID: String, artURL: String) {
+        if artID.isEmpty || artURL.isEmpty {
+            updateCurrentTrack(source: .none)
+        } else {
+            updateCurrentTrack(source: .url(id: artID, url: artURL))
+        }
+    }
+
     /// Handles `R\tid\toffset` from the gadget. Must be called on `linkQueue`.
     public func handleRequest(id: String, offset: Int) {
-        guard !id.isEmpty, id == currentArtID, !currentArtURL.isEmpty else {
+        guard !id.isEmpty, id == currentSource.id else {
             Log.shared.info("gadget pediu a capa \(id) (não é a faixa atual)", category: "spotify")
             return
         }
 
         generation &+= 1
         let expectedGen = generation
-        let urlString = currentArtURL
+        let sourceSnapshot = currentSource
         let existingPixels = (cachedPixelsID == id) ? cachedPixels : nil
+
+        // Flush any stale queued bulk chunks for an earlier offset on BLE.
+        clearBLEBulk?()
 
         if offset > 0 {
             Log.shared.info("gadget pediu o resto da capa \(id) a partir de \(offset)", category: "spotify")
         }
 
         workQueue.async { [weak self] in
-            self?.runTransfer(id: id, urlString: urlString, offset: offset, expectedGen: expectedGen, existingPixels: existingPixels)
+            self?.runTransfer(
+                id: id,
+                source: sourceSnapshot,
+                offset: offset,
+                expectedGen: expectedGen,
+                existingPixels: existingPixels
+            )
         }
     }
 
-    private func runTransfer(id: String, urlString: String, offset: Int, expectedGen: UInt64, existingPixels: Data?) {
+    private func runTransfer(
+        id: String,
+        source: CoverSource,
+        offset: Int,
+        expectedGen: UInt64,
+        existingPixels: Data?
+    ) {
         let pixels: Data
         if let existingPixels {
             pixels = existingPixels
         } else {
-            guard let url = URL(string: urlString) else {
-                Log.shared.warning("capa: falhou: URL inválida", category: "spotify")
+            let rawImageData: Data
+            switch source {
+            case .none:
                 return
+            case .data(_, let bytes):
+                rawImageData = bytes
+            case .url(_, let urlString):
+                guard let url = URL(string: urlString) else {
+                    Log.shared.warning("capa: falhou: URL inválida", category: "spotify")
+                    return
+                }
+                guard let downloaded = fetchImageSync(from: url) else {
+                    return
+                }
+                rawImageData = downloaded
             }
-            guard let downloaded = fetchImageSync(from: url) else {
-                return
-            }
-            guard let converted = CoverProcessor.convertToRGB565(imageData: downloaded) else {
+
+            guard let converted = CoverProcessor.convertToRGB565(imageData: rawImageData) else {
                 Log.shared.warning("capa: falhou: não foi possível decodificar imagem", category: "spotify")
                 return
             }
             let stillValid: Bool = linkQueue.sync {
-                guard self.currentArtID == id && self.generation == expectedGen else {
+                guard self.currentSource.id == id && self.generation == expectedGen else {
                     return false
                 }
                 self.cachedPixelsID = id
@@ -218,7 +286,7 @@ public final class CoverSender {
             let line = Messages.artChunk(id: id, offset: off, base64: slice.base64EncodedString())
 
             let stepResult: (valid: Bool, viaUSB: Bool) = linkQueue.sync {
-                guard self.currentArtID == id && self.generation == expectedGen else {
+                guard self.currentSource.id == id && self.generation == expectedGen else {
                     return (false, false)
                 }
                 self.sendLine?(line)
@@ -232,7 +300,7 @@ public final class CoverSender {
                 usleep(20_000) // let line settle into BLE bulk queue
                 while true {
                     let shouldWait: Bool = linkQueue.sync {
-                        guard self.currentArtID == id && self.generation == expectedGen else {
+                        guard self.currentSource.id == id && self.generation == expectedGen else {
                             return false
                         }
                         if self.isUSBConnected?() == true {
@@ -248,7 +316,7 @@ public final class CoverSender {
         }
 
         let finishedVia: String? = linkQueue.sync {
-            guard self.currentArtID == id && self.generation == expectedGen else {
+            guard self.currentSource.id == id && self.generation == expectedGen else {
                 return nil
             }
             return (self.isUSBConnected?() == true) ? "USB" : "Bluetooth"
